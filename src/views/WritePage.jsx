@@ -17,6 +17,7 @@ import { countBlockWords } from "../../lib/wordCount";
 import { useCollaboration } from "../hooks/useCollaboration";
 import { IMAGE_ACCEPT_ATTR, isAllowedImage } from "../utils/allowedImageTypes";
 import { extractMermaidFences } from "../utils/markdownMermaid";
+import { prepareInlineMath } from "../utils/markdownInlineMath";
 import {
     createMediaUploadId,
     enqueueMediaUpload,
@@ -2422,17 +2423,8 @@ export default function WritePage({ slugid }) {
                         },
                     );
 
-                    // Pre-process: extract inline LaTeX \(...\)
-                    // Markdown parsers strip backslash escapes, so \( becomes ( — extract before parsing
-                    const inlineLatex = [];
-                    processed = processed.replace(
-                        /\\\((.+?)\\\)/g,
-                        (_, latex) => {
-                            const ph = `LATEXINLINEPLACEHOLDER${inlineLatex.length}END`;
-                            inlineLatex.push(latex.trim());
-                            return ph;
-                        },
-                    );
+                    const math = prepareInlineMath(processed);
+                    processed = math.content;
 
                     let blocks =
                         await editor.tryParseMarkdownToBlocks(processed);
@@ -2474,39 +2466,10 @@ export default function WritePage({ slugid }) {
                                 },
                             ];
 
-                        // Inline LaTeX placeholders → inlineEquation
-                        if (/LATEXINLINEPLACEHOLDER\d+END/.test(txt)) {
-                            const parts = [];
-                            const regex = /LATEXINLINEPLACEHOLDER(\d+)END/g;
-                            let lastIdx = 0;
-                            let m;
-                            while ((m = regex.exec(txt)) !== null) {
-                                if (m.index > lastIdx)
-                                    parts.push({
-                                        type: "text",
-                                        text: txt.slice(lastIdx, m.index),
-                                    });
-                                parts.push({
-                                    type: "inlineEquation",
-                                    props: {
-                                        latex:
-                                            inlineLatex[parseInt(m[1])] || "",
-                                    },
-                                });
-                                lastIdx = m.index + m[0].length;
-                            }
-                            if (lastIdx < txt.length)
-                                parts.push({
-                                    type: "text",
-                                    text: txt.slice(lastIdx),
-                                });
-                            if (parts.length > 0)
-                                return [{ ...block, content: parts }];
-                        }
-
                         return [block];
                     });
 
+                    blocks = math.restore(blocks);
                     if (blocks?.length > 0) {
                         editor.replaceBlocks(editor.document, blocks);
                     }

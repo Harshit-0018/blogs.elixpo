@@ -46,6 +46,7 @@ import {
     extractMermaidFences,
     extractMermaidPaste,
 } from "../../utils/markdownMermaid";
+import { prepareInlineMath } from "../../utils/markdownInlineMath";
 import {
     createMediaUploadId,
     enqueueMediaUpload,
@@ -2582,17 +2583,8 @@ const BlogEditor = forwardRef(function BlogEditor(
                                 },
                             );
 
-                            // Pre-process: extract inline LaTeX \(...\)
-                            // Markdown parsers strip backslash escapes, so extract before parsing
-                            const inlineLatex = [];
-                            processed = processed.replace(
-                                /\\\((.+?)\\\)/g,
-                                (_, latex) => {
-                                    const placeholder = `LATEXINLINEPLACEHOLDER${inlineLatex.length}END`;
-                                    inlineLatex.push(latex.trim());
-                                    return placeholder;
-                                },
-                            );
+                            const math = prepareInlineMath(processed);
+                            processed = math.content;
 
                             const singleMermaid = processed
                                 .trim()
@@ -2661,48 +2653,10 @@ const BlogEditor = forwardRef(function BlogEditor(
                                     ];
                                 }
 
-                                // Inline LaTeX placeholders → inlineEquation
-                                if (/LATEXINLINEPLACEHOLDER\d+END/.test(text)) {
-                                    const parts = [];
-                                    const regex =
-                                        /LATEXINLINEPLACEHOLDER(\d+)END/g;
-                                    let lastIdx = 0;
-                                    let m;
-                                    while ((m = regex.exec(text)) !== null) {
-                                        if (m.index > lastIdx) {
-                                            parts.push({
-                                                type: "text",
-                                                text: text.slice(
-                                                    lastIdx,
-                                                    m.index,
-                                                ),
-                                            });
-                                        }
-                                        parts.push({
-                                            type: "inlineEquation",
-                                            props: {
-                                                latex:
-                                                    inlineLatex[
-                                                        parseInt(m[1])
-                                                    ] || "",
-                                            },
-                                        });
-                                        lastIdx = m.index + m[0].length;
-                                    }
-                                    if (lastIdx < text.length) {
-                                        parts.push({
-                                            type: "text",
-                                            text: text.slice(lastIdx),
-                                        });
-                                    }
-                                    if (parts.length > 0) {
-                                        return [{ ...block, content: parts }];
-                                    }
-                                }
-
                                 return [block];
                             });
 
+                            blocks = math.restore(blocks);
                             if (blocks?.length > 0) {
                                 const cursor = editor.getTextCursorPosition();
                                 if (cursor?.block) {
