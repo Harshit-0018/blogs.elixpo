@@ -43,7 +43,11 @@ export async function POST(request, { params }) {
       return apiError(context, 'moderation_hold', MODERATION_HOLD_MESSAGE, 409, { headers: rateHeaders });
     }
     let content;
-    try { content = decompressBlogContent(blog.content) || []; } catch { content = []; }
+    try {
+      content = decompressBlogContent(blog.content) || [];
+    } catch {
+      return apiError(context, 'content_unreadable', 'The stored post content could not be read.', 409, { headers: rateHeaders });
+    }
     if (!blog.title?.trim()) return apiError(context, 'title_required', 'A title is required before publishing.', 400, { headers: rateHeaders });
     if (findProfanity(blog.title) || findProfanity(blog.subtitle)) {
       return apiError(context, 'invalid_public_text', 'The title or subtitle contains language that is not allowed.', 400, { headers: rateHeaders });

@@ -142,9 +142,7 @@ export async function PATCH(request, { params }) {
       return apiError(context, 'owner_required', 'Only the blog owner can change its slug or publication.', 403, { headers: rateHeaders });
     }
 
-    let content;
-    try { content = decompressBlogContent(current.content) || []; } catch { content = []; }
-    content = input.content ?? content;
+    const replaceContent = input.content !== undefined;
     const target = owner
       ? await requirePublishTarget(db, auth.userId, input.publishedAs || current.published_as, input.collectionId ?? current.collection_id)
       : { publishedAs: current.published_as, collectionId: current.collection_id };
@@ -167,14 +165,16 @@ export async function PATCH(request, { params }) {
     });
 
     await db.prepare(`
-      UPDATE blogs SET title = ?, subtitle = ?, slug = ?, content = ?, excerpt = ?, published_as = ?,
+      UPDATE blogs SET title = ?, subtitle = ?, slug = ?, published_as = ?,
         collection_id = ?, page_emoji = ?, cover_image_r2_key = ?, cover_pos_x = ?, cover_pos_y = ?,
-        cover_zoom = ?, secret = ?, member_only = ?, license = ?, language = ?, region = ?, allow_comments = ?, read_time_minutes = ?, updated_at = ?,
+        cover_zoom = ?, secret = ?, member_only = ?, license = ?, language = ?, region = ?, allow_comments = ?,
+        ${replaceContent ? 'content = ?, excerpt = ?, read_time_minutes = ?,' : ''}
+        updated_at = ?,
         moderation_status = CASE WHEN ? = 1 AND status != 'draft' THEN 'Pending' ELSE moderation_status END
       WHERE id = ?
     `).bind(
       input.title ?? current.title ?? '', input.subtitle ?? current.subtitle ?? '', slug,
-      compressBlogContent(content), excerptFromBlocks(content), target.publishedAs, target.collectionId,
+      target.publishedAs, target.collectionId,
       input.emoji ?? current.page_emoji ?? '', input.coverUrl ?? current.cover_image_r2_key ?? '',
       input.coverPosition?.x ?? current.cover_pos_x ?? 50, input.coverPosition?.y ?? current.cover_pos_y ?? 50,
       input.coverZoom ?? current.cover_zoom ?? 1,
@@ -182,7 +182,12 @@ export async function PATCH(request, { params }) {
       input.license ?? current.license ?? 'all-rights-reserved',
       discovery.language, discovery.region,
       (input.allowComments ?? Boolean(current.allow_comments)) ? 1 : 0,
-      readTimeFromWords(countBlockWords(content)), now, recheck ? 1 : 0, id,
+      ...(replaceContent ? [
+        compressBlogContent(input.content),
+        excerptFromBlocks(input.content),
+        readTimeFromWords(countBlockWords(input.content)),
+      ] : []),
+      now, recheck ? 1 : 0, id,
     ).run();
     if (recheck && current.status !== 'draft') {
       // Live text changed: the content-moderation workflow re-scores it.
@@ -201,7 +206,7 @@ export async function PATCH(request, { params }) {
     }
     const updated = await db.prepare('SELECT * FROM blogs WHERE id = ?').bind(id).first();
     const etag = await blogEntityTag(updated);
-    if (input.content !== undefined) {
+    if (replaceContent) {
       try {
         const { snapshotVersion } = await import('../../../../../lib/blogVersions');
         await snapshotVersion(db, id, updated.content, {
